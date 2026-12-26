@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>3D-model</title>
+  <link rel="icon" href="data:," />
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #fff; color: #21333a; font: 16px/1.5 system-ui, Arial, sans-serif; }
+    form { width: min(340px, 86vw); }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    p { margin: 0 0 16px; color: #5c6b71; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    input, button { font: inherit; width: 100%; box-sizing: border-box; padding: 11px 13px; border-radius: 10px; }
+    input { border: 1px solid #b9c3c6; margin-bottom: 10px; }
+    button { border: 0; background: #21333a; color: #fff; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; }
+    :focus-visible { outline: 3px solid #e94c67; outline-offset: 2px; }
+    #melding { min-height: 1.5em; margin: 10px 0 0; color: #b3203c; }
+  </style>
+</head>
+<body>
+  <form id="f">
+    <h1>3D-model</h1>
+    <p>Dit model is alleen voor genodigden.</p>
+    <label for="w">Wachtwoord</label>
+    <input id="w" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required />
+    <button id="b">Openen</button>
+    <p id="melding" role="alert"></p>
+  </form>
+  <script type="module">
+    import { afleiden, bewaar, lees, ontsleutel, wis } from './sleutel.js';
+    const $ = (id) => document.getElementById(id), zeg = (t) => { $('melding').textContent = t; };
+    const verder = async () => {
+      await navigator.serviceWorker.register('./sw.js');
+      await navigator.serviceWorker.ready;
+      location.replace('./huis/' + location.search);
+    };
+    /** Klopt de sleutel? Dan is de startpagina te ontsleutelen. Geeft null als de site niet bereikbaar is. */
+    const klopt = async (s) => {
+      try { await ontsleutel(s, 'index.html', new URL('./', location.href).href); return true; } catch (e) { return e.netwerk ? null : false; }
+    };
+    const open = async (woord) => {
+      $('b').disabled = true; zeg('');
+      try {
+        const s = await afleiden(woord), ok = await klopt(s);
+        if (ok) { await bewaar(s); await verder(); return; }
+        zeg(ok === null ? 'Geen verbinding. Probeer het zo nog eens.' : 'Dit wachtwoord klopt niet.');
+      } catch (e) { zeg('Openen lukt niet in dit venster. Open de link in een gewoon venster van Safari, Chrome, Edge of Firefox.'); }
+      $('b').disabled = false;
+    };
+    $('f').addEventListener('submit', (e) => { e.preventDefault(); open($('w').value.trim()); });
+    if (!window.isSecureContext || !('serviceWorker' in navigator)) zeg('Open de link in een gewoon venster (niet privé) van Safari, Chrome, Edge of Firefox.');
+    else {
+      const uitLink = decodeURIComponent(location.hash.slice(1));       // het deel achter # gaat nooit naar de server
+      if (uitLink) { history.replaceState(null, '', location.pathname + location.search); open(uitLink); }
+      else {
+        const s = await lees().catch(() => null);
+        if (s) { const ok = await klopt(s); if (ok) verder(); else if (ok === false) await wis(); }
+      }
+    }
+  </script>
+</body>
+</html>
