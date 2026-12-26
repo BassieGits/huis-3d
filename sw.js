@@ -20,7 +20,8 @@ async function ontsleutel(s, pad, basis) {
   try { r = await fetch(`${basis}d/${id.slice(0, 2)}/${id.slice(2)}`); } catch (e) { throw Object.assign(new Error('netwerk'), { netwerk: true }); }
   if (r.status === 404) throw Object.assign(new Error('bestaat niet'), { weg: true });
   if (!r.ok) throw Object.assign(new Error('status ' + r.status), { netwerk: true });
-  const b = new Uint8Array(await r.arrayBuffer());
+  let b;
+  try { b = new Uint8Array(await r.arrayBuffer()); } catch (e) { throw Object.assign(new Error('afgebroken'), { netwerk: true }); }
   const p = new Uint8Array(await sub.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: te.encode(pad) }, s.aes, b.subarray(12)));
   const inhoud = p.subarray(1);
   return p[0] ? new Uint8Array(await new Response(new Blob([inhoud]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : inhoud;
@@ -48,6 +49,15 @@ const SOORT = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 't
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 let sleutel = null;
+/** Een bestand dat niet aankomt (haperende verbinding, net gepubliceerd) nog drie keer proberen */
+const haal = async (pad) => {
+  for (let i = 0; ; i++) {
+    try { return await ontsleutel(sleutel, pad, BASIS); } catch (f) {
+      if (i === 3 || !(f.netwerk || f.weg) || (f.weg && pad === 'index.html')) throw f;
+      await new Promise((k) => setTimeout(k, 400 * 3 ** i));
+    }
+  }
+};
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (!(u.origin + u.pathname).startsWith(HUIS) || e.request.method !== 'GET') return;
@@ -57,7 +67,7 @@ self.addEventListener('fetch', (e) => {
     if (start || !sleutel) sleutel = await lees().catch(() => null);
     if (!sleutel) return terug();
     try {
-      return new Response(await ontsleutel(sleutel, pad, BASIS), { headers: { 'content-type': SOORT[pad.split('.').pop()] || 'application/octet-stream', 'cache-control': 'no-store' } });
+      return new Response(await haal(pad), { headers: { 'content-type': SOORT[pad.split('.').pop()] || 'application/octet-stream', 'cache-control': 'no-store' } });
     } catch (f) {
       if (start && pad === 'index.html' && !f.netwerk) return terug();      // wachtwoord is intussen veranderd
       return new Response('', { status: f.weg ? 404 : 502 });

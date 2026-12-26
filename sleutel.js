@@ -19,7 +19,8 @@ export async function ontsleutel(s, pad, basis) {
   try { r = await fetch(`${basis}d/${id.slice(0, 2)}/${id.slice(2)}`); } catch (e) { throw Object.assign(new Error('netwerk'), { netwerk: true }); }
   if (r.status === 404) throw Object.assign(new Error('bestaat niet'), { weg: true });
   if (!r.ok) throw Object.assign(new Error('status ' + r.status), { netwerk: true });
-  const b = new Uint8Array(await r.arrayBuffer());
+  let b;
+  try { b = new Uint8Array(await r.arrayBuffer()); } catch (e) { throw Object.assign(new Error('afgebroken'), { netwerk: true }); }
   const p = new Uint8Array(await sub.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: te.encode(pad) }, s.aes, b.subarray(12)));
   const inhoud = p.subarray(1);
   return p[0] ? new Uint8Array(await new Response(new Blob([inhoud]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : inhoud;
