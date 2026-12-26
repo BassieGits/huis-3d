@@ -31,11 +31,23 @@
     <p id="melding" role="alert"></p>
   </form>
   <script type="module">
-    import { afleiden, bewaar, lees, ontsleutel, wis } from './sleutel.js';
+    import { afleiden, bewaar, lees, ontsleutel, wis } from './sleutel.js?v=2a554f9e';
     const $ = (id) => document.getElementById(id), zeg = (t) => { $('melding').textContent = t; };
+    /** Stuurt het model ons steeds terug? Drie keer binnen 15 seconden is genoeg. */
+    const kringetje = () => {
+      try {
+        const nu = Date.now(), rij = JSON.parse(sessionStorage.getItem('heen') || '[]').filter((t) => nu - t < 15000);
+        sessionStorage.setItem('heen', JSON.stringify([...rij, nu].slice(-4)));
+        return rij.length >= 3;
+      } catch { return false; }
+    };
     const verder = async () => {
-      await navigator.serviceWorker.register('./sw.js');
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      await reg.update().catch(() => {});
+      const nieuw = reg.installing || reg.waiting;       // eerst een nieuwere versie van het script laten ingaan
+      if (nieuw) await new Promise((k) => { const kijk = () => ['activated', 'redundant'].includes(nieuw.state) && k(); nieuw.addEventListener('statechange', kijk); setTimeout(k, 8000); kijk(); });
       await navigator.serviceWorker.ready;
+      if (kringetje()) { zeg('Het model opent niet in deze browser. Sluit dit tabblad en open de link opnieuw in een gewoon venster.'); $('b').disabled = false; return; }
       location.replace('./huis/' + location.search);
     };
     /** Klopt de sleutel? Dan is de startpagina te ontsleutelen. Geeft null als de site niet bereikbaar is. */
@@ -54,11 +66,16 @@
     $('f').addEventListener('submit', (e) => { e.preventDefault(); open($('w').value.trim()); });
     if (!window.isSecureContext || !('serviceWorker' in navigator)) zeg('Open de link in een gewoon venster (niet privé) van Safari, Chrome, Edge of Firefox.');
     else {
-      const uitLink = decodeURIComponent(location.hash.slice(1));       // het deel achter # gaat nooit naar de server
-      if (uitLink) { history.replaceState(null, '', location.pathname + location.search); open(uitLink); }
-      else {
+      const uitnodiging = () => {
+        const w = decodeURIComponent(location.hash.slice(1));       // het deel achter # gaat nooit naar de server
+        if (w) { history.replaceState(null, '', location.pathname + location.search); open(w); }
+        return !!w;
+      };
+      addEventListener('hashchange', uitnodiging);       // link geopend terwijl deze pagina al openstond
+      if (!uitnodiging()) {
         const s = await lees().catch(() => null);
-        if (s) { const ok = await klopt(s); if (ok) verder(); else if (ok === false) await wis(); }
+        if (s && !s.bits) await wis();       // bewaard door een eerdere versie: nog één keer het wachtwoord vragen
+        else if (s) { const ok = await klopt(s); if (ok) verder(); else if (ok === false) await wis(); }
       }
     }
   </script>
